@@ -12,7 +12,6 @@ import {
   RecurringPatternsResponse,
 } from '../../api/TransactionClient'
 import { EnhancementRule } from '../../types/EnhancementRule'
-import { CATEGORY_QUERY_KEYS } from './useCategories'
 
 interface TransactionPagination {
   current_page: number
@@ -150,10 +149,20 @@ export const useTransactions = () => {
     mutationFn: async ({ id, categoryId }: { id: string; categoryId?: string }) => {
       return api.transactions.categorize(id, categoryId)
     },
+    onMutate: ({ id, categoryId }) => {
+      const previous = transactions.find((t) => t.id === id)
+      setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, category_id: categoryId } : t)))
+      return { previous }
+    },
+    onError: (_error, _variables, context) => {
+      const previous = context?.previous
+      if (previous) {
+        setTransactions((prev) => prev.map((t) => (t.id === previous.id ? previous : t)))
+      }
+    },
     onSuccess: (updatedTransaction) => {
       setTransactions((prev) => prev.map((t) => (t.id === updatedTransaction.id ? updatedTransaction : t)))
       queryClient.invalidateQueries({ queryKey: TRANSACTION_QUERY_KEYS.all })
-      queryClient.invalidateQueries({ queryKey: CATEGORY_QUERY_KEYS.all })
     },
   })
 
@@ -339,12 +348,7 @@ export const useTransactions = () => {
     [transactions]
   )
 
-  const isLoading =
-    loading ||
-    addMutation.isPending ||
-    updateMutation.isPending ||
-    deleteMutation.isPending ||
-    categorizeMutation.isPending
+  const isLoading = loading || addMutation.isPending || updateMutation.isPending || deleteMutation.isPending
 
   return {
     transactions,

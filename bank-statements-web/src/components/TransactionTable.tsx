@@ -147,18 +147,18 @@ const CategoryCell = ({
   onCategoryCreated,
   onShowBulkModal,
 }: CategoryCellProps) => {
-  const [isLoading, setIsLoading] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const apiClient = useApi()
 
   const handleCategoryChange = useCallback(
     async (categoryId?: string) => {
       const previousCategoryId = transaction.category_id
 
-      if (categoryId === previousCategoryId) {
+      if (categoryId === previousCategoryId || isSaving) {
         return
       }
 
-      setIsLoading(true)
+      setIsSaving(true)
       try {
         await onCategorize(transaction.id, categoryId)
 
@@ -184,22 +184,27 @@ const CategoryCell = ({
           const category = categories.find((c) => c.id === categoryId)
           const categoryName = getCategoryDisplayName(category)
 
-          const countResult = await apiClient.transactions.countSimilar({
-            normalized_description: transaction.normalized_description,
-            ...similarCountFilters,
-          })
+          const wantsReplaceOption = !!previousCategoryId && !!onBulkReplaceCategory
+          const [countResult, replaceCountResult] = await Promise.all([
+            apiClient.transactions.countSimilar({
+              normalized_description: transaction.normalized_description,
+              ...similarCountFilters,
+            }),
+            wantsReplaceOption
+              ? apiClient.transactions.countByCategory({
+                  category_id: previousCategoryId!,
+                  ...similarCountFilters,
+                })
+              : Promise.resolve(undefined),
+          ])
           const similarCount = countResult.count - 1
 
           let replaceOption: { categoryName: string; count: number } | undefined
-          if (previousCategoryId && onBulkReplaceCategory) {
+          if (replaceCountResult && replaceCountResult.count > 0) {
             const oldCategory = categories.find((c) => c.id === previousCategoryId)
-            const oldCategoryName = getCategoryDisplayName(oldCategory)
-            const replaceCountResult = await apiClient.transactions.countByCategory({
-              category_id: previousCategoryId,
-              ...similarCountFilters,
-            })
-            if (replaceCountResult.count > 0) {
-              replaceOption = { categoryName: oldCategoryName, count: replaceCountResult.count }
+            replaceOption = {
+              categoryName: getCategoryDisplayName(oldCategory),
+              count: replaceCountResult.count,
             }
           }
 
@@ -226,10 +231,11 @@ const CategoryCell = ({
           type: 'error',
         })
       } finally {
-        setIsLoading(false)
+        setIsSaving(false)
       }
     },
     [
+      isSaving,
       transaction.id,
       transaction.category_id,
       transaction.normalized_description,
@@ -261,14 +267,6 @@ const CategoryCell = ({
     },
     [apiClient, onCategoryCreated, onShowToast]
   )
-
-  if (isLoading) {
-    return (
-      <div className="category-picker-loading">
-        <span>Saving...</span>
-      </div>
-    )
-  }
 
   return (
     <CategorySelector
@@ -555,7 +553,7 @@ export const TransactionTable = ({
 
   const toastNode = toast && <Toast {...toast} onClose={() => setToast(null)} />
 
-  if (loading) {
+  if (loading && transactions.length === 0) {
     return (
       <>
         <div className="loading">Loading transactions...</div>
@@ -604,7 +602,7 @@ export const TransactionTable = ({
   }
 
   return (
-    <div className="transaction-table">
+    <div className={loading ? 'transaction-table is-refreshing' : 'transaction-table'}>
       <h2>Transactions</h2>
       <table>
         <colgroup>

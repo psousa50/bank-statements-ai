@@ -750,7 +750,6 @@ export const TransactionsPage = () => {
 
   const handleCategorizeTransaction = async (transactionId: string, categoryId?: string) => {
     await categorizeTransaction(transactionId, categoryId)
-    fetchWithConvertedAmounts()
   }
 
   const handleBulkCategorize = async (
